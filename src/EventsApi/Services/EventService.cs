@@ -1,11 +1,12 @@
 ﻿using EventsApi.Dto;
+using EventsApi.Exceptions;
 using EventsApi.Models;
 
 namespace EventsApi.Services;
 
 public class EventService : IEventService
 {
-
+    public const int MaxPageSize = 100;
     private readonly Dictionary<int, Event> _events = [];
     private readonly Lock _lock = new();
     private int _eventId;
@@ -23,7 +24,9 @@ public class EventService : IEventService
     string? title, DateTime? from, DateTime? to, int page, int pageSize)
     {
         if (page < 1 || pageSize < 1)
-            throw new ArgumentException("page and pageSize must be >= 1.");
+            throw new AppValidationException("page and pageSize must be >= 1.");
+        if (pageSize > MaxPageSize)
+            throw new AppValidationException($"pageSize must be <= {MaxPageSize}.");
         lock (_lock)
         {
             IEnumerable<Event> query = _events.Values;
@@ -36,13 +39,12 @@ public class EventService : IEventService
                 query = query.Where(e => e.EndAt <= to.Value);
 
             var ordered = query.OrderBy(e => e.StartAt).ThenBy(e => e.Id);
-
             var totalCount = ordered.Count();
-            var items = ordered
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(e => e.Clone())
-                .ToList();
+
+            var offset = (long)(page - 1) * pageSize;
+            var items = offset >= totalCount
+                ? new List<Event>()
+                : ordered.Skip((int)offset).Take(pageSize).Select(e => e.Clone()).ToList();
 
             return new PaginatedResult<Event>
             {
@@ -54,30 +56,31 @@ public class EventService : IEventService
         }
     }
 
-    public Event? GetById(int id)
+    public Event GetById(int id)
     {
         lock (_lock)
         {
             if (_events.TryGetValue(id, out var result))
                 return result.Clone();
-            return null;
+            throw new NotFoundException($"Event with id {id} was not found.");
         }
     }
 
-    public bool RemoveEvent(int id)
+    public void RemoveEvent(int id)
     {
         lock (_lock)
         {
-            return _events.Remove(id);
+            if (!_events.Remove(id))
+                throw new NotFoundException($"Event with id {id} was not found.");
         }
     }
 
-    public Event? UpdateEvent(int id, Event updated)
+    public Event UpdateEvent(int id, Event updated)
     {
         lock (_lock)
         {
             if (!_events.TryGetValue(id, out var existing))
-                return null;
+                throw new NotFoundException($"Event with id {id} was not found.");
             existing.Update(updated);
             return existing.Clone();
         }

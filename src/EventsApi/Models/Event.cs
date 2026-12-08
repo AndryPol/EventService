@@ -1,4 +1,5 @@
 ﻿using EventsApi.Dto;
+using EventsApi.Exceptions;
 
 namespace EventsApi.Models;
 
@@ -17,13 +18,13 @@ public class Event
         StartAt = dto.StartAt!.Value;
         EndAt = dto.EndAt!.Value;
         if (EndAt <= StartAt)
-            throw new ArgumentException("EndAt must be later than StartAt.");
+            throw new AppValidationException("EndAt must be later than StartAt.");
     }
 
     public void Update(Event updated)
     {
         if (updated.EndAt <= updated.StartAt)
-            throw new ArgumentException("EndAt must be later than StartAt.");
+            throw new AppValidationException("EndAt must be later than StartAt.");
         Title = updated.Title;
         Description = updated.Description;
         StartAt = updated.StartAt;

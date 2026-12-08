@@ -1,5 +1,6 @@
 ﻿
 
+using EventsApi.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EventsApi.Middleware;
@@ -32,25 +33,36 @@ public class ExceptionHandlingMiddleware
 
     private static async Task HandleExceptionAsync(HttpContext context, Exception ex)
     {
-
         if (context.Response.HasStarted)
             return;
 
-        var statusCode = ex switch
+        var (statusCode, title, detail) = ex switch
         {
-            ArgumentException => StatusCodes.Status400BadRequest,
-            _ => StatusCodes.Status500InternalServerError
-        };
+            AppValidationException ave =>
+                (StatusCodes.Status400BadRequest, "Bad Request", ave.Message),
 
-        context.Response.StatusCode = statusCode;
-        context.Response.ContentType = "application/problem+json";
+            NotFoundException nfe =>
+                (StatusCodes.Status404NotFound, "Not Found", nfe.Message),
+
+            _ =>
+                (StatusCodes.Status500InternalServerError,
+                 "Internal Server Error",
+                 "An unexpected error occurred. Please contact support.")
+        };
 
         var problem = new ProblemDetails
         {
             Status = statusCode,
-            Detail = ex.Message
+            Title = title,
+            Detail = detail,
+            Instance = context.Request.Path
         };
+        problem.Extensions["traceId"] = context.TraceIdentifier;
 
-        await context.Response.WriteAsJsonAsync(problem);
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsJsonAsync(
+            problem,
+            options: null,
+            contentType: "application/problem+json");
     }
 }

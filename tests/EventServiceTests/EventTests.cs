@@ -1,4 +1,5 @@
 ﻿using EventsApi.Dto;
+using EventsApi.Exceptions;
 using EventsApi.Models;
 
 namespace EventServiceTests;
@@ -20,7 +21,7 @@ public class EventTests
         dto.StartAt = new DateTime(2025, 6, 1, 12, 0, 0);
         dto.EndAt = new DateTime(2025, 6, 1, 10, 0, 0);
 
-        Assert.Throws<ArgumentException>(() => new Event(dto));
+        Assert.Throws<AppValidationException>(() => new Event(dto));
     }
 
     [Fact]
@@ -30,7 +31,7 @@ public class EventTests
         dto.StartAt = new DateTime(2025, 6, 1, 10, 0, 0);
         dto.EndAt = new DateTime(2025, 6, 1, 10, 0, 0);
 
-        Assert.Throws<ArgumentException>(() => new Event(dto));
+        Assert.Throws<AppValidationException>(() => new Event(dto));
     }
 
     [Fact]

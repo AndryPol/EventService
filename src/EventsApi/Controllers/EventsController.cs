@@ -47,9 +47,7 @@ public class EventsController : ControllerBase
     public ActionResult<EventDto> GetEventById(int id)
     {
         var ev = _eventService.GetById(id);
-        return ev is null
-            ? NotFound()
-            : Ok(new EventDto(ev));
+        return Ok(new EventDto(ev));
     }
 
     [HttpPost]
@@ -70,9 +68,7 @@ public class EventsController : ControllerBase
     {
         var updated = _eventService.UpdateEvent(id, new Event(dto));
 
-        return updated is null
-            ? NotFound()
-            : Ok(new EventDto(updated));
+        return Ok(new EventDto(updated));
     }
 
     [HttpDelete("{id:int}")]
@@ -80,6 +76,7 @@ public class EventsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult DeleteEvent(int id)
     {
-        return _eventService.RemoveEvent(id) ? Ok() : NotFound();
+        _eventService.RemoveEvent(id);
+        return NoContent();
     }
 }

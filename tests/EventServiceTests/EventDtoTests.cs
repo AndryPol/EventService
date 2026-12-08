@@ -106,4 +106,15 @@ public class EventDtoTests
 
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.EndAt)));
     }
+    [Fact]
+    public void Validate_UpdateWithEndBeforeStart_ReturnsError()
+    {
+        var dto = ValidDto();
+        dto.StartAt = new DateTime(2025, 6, 1, 12, 0, 0);
+        dto.EndAt = new DateTime(2025, 6, 1, 10, 0, 0);
+
+        var results = Validate(dto);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.EndAt)));
+    }
 }

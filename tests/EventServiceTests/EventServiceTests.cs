@@ -1,4 +1,5 @@
 ﻿using EventsApi.Dto;
+using EventsApi.Exceptions;
 using EventsApi.Models;
 using EventsApi.Services;
 
@@ -69,11 +70,11 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void GetById_ReturnsNull_WhenNotFound()
+    public void GetById_ThrowsNotFound_WhenMissing()
     {
         var service = CreateService();
 
-        Assert.Null(service.GetById(999));
+        Assert.Throws<NotFoundException>(() => service.GetById(999));
     }
 
     [Fact]
@@ -92,30 +93,31 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void UpdateEvent_ReturnsNull_WhenNotFound()
+    public void UpdateEvent_ThrowsNotFound_WhenMissing()
     {
         var service = CreateService();
         var updated = MakeEvent("New", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0));
 
-        Assert.Null(service.UpdateEvent(999, updated));
+        Assert.Throws<NotFoundException>(() => service.UpdateEvent(999, updated));
     }
 
     [Fact]
-    public void RemoveEvent_RemovesExisting_ReturnsTrue()
+    public void RemoveEvent_RemovesExisting()
     {
         var service = CreateService();
         var created = service.AddEvent(MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        Assert.True(service.RemoveEvent(created.Id));
-        Assert.Null(service.GetById(created.Id));
+        service.RemoveEvent(created.Id);
+
+        Assert.Throws<NotFoundException>(() => service.GetById(created.Id));
     }
 
     [Fact]
-    public void RemoveEvent_ReturnsFalse_WhenNotFound()
+    public void RemoveEvent_ThrowsNotFound_WhenMissing()
     {
         var service = CreateService();
 
-        Assert.False(service.RemoveEvent(999));
+        Assert.Throws<NotFoundException>(() => service.RemoveEvent(999));
     }
 
     [Fact]
@@ -218,7 +220,29 @@ public class EventServiceTests
     {
         var service = CreateService();
 
-        Assert.Throws<ArgumentException>(() => service.GetEvents(null, null, null, 0, 10));
-        Assert.Throws<ArgumentException>(() => service.GetEvents(null, null, null, 1, 0));
+        Assert.Throws<AppValidationException>(() => service.GetEvents(null, null, null, 0, 10));
+        Assert.Throws<AppValidationException>(() => service.GetEvents(null, null, null, 1, 0));
+    }
+
+    [Fact]
+    public void GetEvents_Throws_WhenPageSizeExceedsMax()
+    {
+        var service = CreateService();
+
+        Assert.Throws<AppValidationException>(
+            () => service.GetEvents(null, null, null, 1, EventService.MaxPageSize + 1));
+    }
+
+    [Fact]
+    public void GetEvents_HugePage_ReturnsEmptyPage_NoOverflow()
+    {
+        var service = CreateService();
+        service.AddEvent(MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+
+        var result = service.GetEvents(null, null, null, int.MaxValue, 10);
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Empty(result.Items);
+        Assert.Equal(int.MaxValue, result.Page);
     }
 }
