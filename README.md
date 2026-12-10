@@ -26,8 +26,12 @@ REST API для управления мероприятиями на ASP.NET Cor
 | POST | `/events` | Создать событие | 201, 400 |
 | PUT | `/events/{id}` | Обновить событие | 200, 400, 404 |
 | DELETE | `/events/{id}` | Удалить событие | 204, 404 |
+| POST | `/events/{id}/book` | Создать бронь на событие | 202, 404 |
+| GET | `/bookings/{id}` | Получить бронь по id | 200, 404 |
 
 `id` в теле запроса для `POST` и `PUT` игнорируется — идентификатор назначает сервер при создании и берёт из URL при обновлении.
+
+`POST /events/{id}/book` тела не принимает — только `id` события в пути.
 
 ### Параметры GET /events
 
@@ -44,7 +48,7 @@ REST API для управления мероприятиями на ASP.NET Cor
 ```json
 {
   "totalCount": 42,
-  "items": [ { "id": 1, "title": "...", "startAt": "...", "endAt": "..." } ],
+  "items": [ { "id": "a1b2c3d4-...", "title": "...", "startAt": "...", "endAt": "..." } ],
   "page": 1,
   "pageSize": 10
 }
@@ -52,7 +56,62 @@ REST API для управления мероприятиями на ASP.NET Cor
 
 `page` и `pageSize` должны быть >= 1, `pageSize` <= 100, иначе `400 Bad Request`.
 
-## Валидация
+### POST /events/:id/book
+
+Создаёт бронь на событие. Возвращает `202 Accepted` с заголовком `Location: /bookings/{bookingId}`.
+Бронь создаётся в статусе `Pending`, обработка идёт в фоне.
+
+| Ответ | Когда |
+|-------|-------|
+| `202 Accepted` | бронь создана, `Location` указывает на `/bookings/{id}` |
+| `404 Not Found` | события с таким `id` нет |
+
+Пример ответа:
+
+```json
+{
+  "id": "a1b2c3d4-...",
+  "eventId": "e5f6...",
+  "status": 0,
+  "createdAt": "2025-06-01T10:00:00Z",
+  "processedAt": null
+}
+```
+
+`status` — число (`0` = Pending, `1` = Confirmed, `2` = Rejected).
+
+### GET /bookings/:id
+
+Возвращает текущее состояние брони.
+
+| Ответ | Когда |
+|-------|-------|
+| `200 OK` | бронь найдена |
+| `404 Not Found` | брони с таким `id` нет |
+
+### Модель Booking
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `Id` | `Guid` | уникальный идентификатор брони |
+| `EventId` | `Guid` | id события, к которому относится бронь |
+| `Status` | `BookingStatus` | `Pending` → `Confirmed` / `Rejected` |
+| `CreatedAt` | `DateTime` (UTC) | когда бронь создана |
+| `ProcessedAt` | `DateTime?` (UTC) | когда обработана, `null` пока `Pending` |
+
+Статусы:
+- `Pending` — создана, ждёт обработки;
+- `Confirmed` — подтверждена фоновым сервисом;
+- `Rejected` — отклонена (зарезервировано на будущее, сейчас не выставляется).
+
+### Фоновая обработка
+
+`BackgroundBookingService` (наследник `BackgroundService`) раз в секунду опрашивает хранилище
+на предмет броней в статусе `Pending`. Для каждой делает `Task.Delay(2s)` — имитация вызова
+внешней системы — затем переводит в `Confirmed` и заполняет `ProcessedAt`. Сервис учитывает
+`CancellationToken` и логирует каждый шаг через `ILogger`.
+
+## Валидация события (EventDto)
 
 - `title` — обязательное, не пустое и не из одних пробелов, до 30 символов;
 - `startAt`, `endAt` — обязательные;
@@ -96,8 +155,14 @@ REST API для управления мероприятиями на ASP.NET Cor
 dotnet test
 ```
 
-Покрыто: `EventService` (CRUD, фильтрация, пагинация, верхняя граница `pageSize`,
+Покрыто: 
+
+`EventService` (CRUD, фильтрация, пагинация, верхняя граница `pageSize`,
 защита от переполнения смещения при `page = int.MaxValue`, несуществующие ID →
 `NotFoundException`, невалидные `page`/`pageSize` → `AppValidationException`),
 `EventDto.Validate` (все правила, включая `endAt` раньше `startAt`),
 `Event` (инвариант `EndAt > StartAt` → `AppValidationException`, `Clone`).
+
+`BookingService` (создание для существующего события, уникальность id,
+получение по id, отражение смены статуса, `NotFoundException` для
+несуществующего/удалённого события и несуществующей брони).

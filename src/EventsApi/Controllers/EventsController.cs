@@ -41,10 +41,10 @@ public class EventsController : ControllerBase
         return Ok(response);
     }
 
-    [HttpGet("{id:int}")]
+    [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<EventDto> GetEventById(int id)
+    public ActionResult<EventDto> GetEventById(Guid id)
     {
         var ev = _eventService.GetById(id);
         return Ok(new EventDto(ev));
@@ -60,21 +60,21 @@ public class EventsController : ControllerBase
         return CreatedAtAction(nameof(GetEventById), new { id = response.Id }, response);
     }
 
-    [HttpPut("{id:int}")]
+    [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<EventDto> UpdateEvent(int id, [FromBody] EventDto dto)
+    public ActionResult<EventDto> UpdateEvent(Guid id, [FromBody] EventDto dto)
     {
         var updated = _eventService.UpdateEvent(id, new Event(dto));
 
         return Ok(new EventDto(updated));
     }
 
-    [HttpDelete("{id:int}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public IActionResult DeleteEvent(int id)
+    public IActionResult DeleteEvent(Guid id)
     {
         _eventService.RemoveEvent(id);
         return NoContent();

@@ -50,7 +50,7 @@ public class EventTests
     public void Clone_CreatesIndependentCopy()
     {
         var ev = new Event(ValidDto());
-        ev.Id = 42;
+        ev.Id = Guid.NewGuid();
 
         var clone = ev.Clone();
 
@@ -64,7 +64,7 @@ public class EventTests
     public void Clone_ModificationDoesNotAffectOriginal()
     {
         var ev = new Event(ValidDto());
-        ev.Id = 1;
+        ev.Id = Guid.NewGuid();
 
         var clone = ev.Clone();
         clone.Title = "Changed";
