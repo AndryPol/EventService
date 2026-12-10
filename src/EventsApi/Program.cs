@@ -11,6 +11,7 @@ builder.Services.AddSingleton<InMemoryDataStore>();
 builder.Services.AddSingleton<IEventStore>(sp => sp.GetRequiredService<InMemoryDataStore>());
 builder.Services.AddSingleton<IBookingStore>(sp => sp.GetRequiredService<InMemoryDataStore>());
 builder.Services.AddSingleton<IEventService, EventService>();
+builder.Services.AddSingleton<IBookingService, BookingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
