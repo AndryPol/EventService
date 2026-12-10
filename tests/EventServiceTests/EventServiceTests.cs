@@ -1,4 +1,5 @@
-﻿using EventsApi.Dto;
+﻿using EventsApi.DataAccess;
+using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
 using EventsApi.Services;
@@ -7,7 +8,7 @@ namespace EventServiceTests;
 
 public class EventServiceTests
 {
-    private static EventService CreateService() => new();
+    private static EventService CreateService() => new(new InMemoryDataStore());
 
     private static Event MakeEvent(string title, DateTime start, DateTime end)
     {
