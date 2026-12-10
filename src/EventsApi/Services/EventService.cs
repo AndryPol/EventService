@@ -7,14 +7,14 @@ namespace EventsApi.Services;
 public class EventService : IEventService
 {
     public const int MaxPageSize = 100;
-    private readonly Dictionary<int, Event> _events = [];
+    private readonly Dictionary<Guid, Event> _events = [];
     private readonly Lock _lock = new();
-    private int _eventId;
+
     public Event AddEvent(Event newEvent)
     {
         lock (_lock)
         {
-            newEvent.Id = Interlocked.Increment(ref _eventId);
+            newEvent.Id = Guid.NewGuid();
             _events.Add(newEvent.Id, newEvent);
             return newEvent.Clone();
         }
@@ -56,7 +56,7 @@ public class EventService : IEventService
         }
     }
 
-    public Event GetById(int id)
+    public Event GetById(Guid id)
     {
         lock (_lock)
         {
@@ -66,7 +66,7 @@ public class EventService : IEventService
         }
     }
 
-    public void RemoveEvent(int id)
+    public void RemoveEvent(Guid id)
     {
         lock (_lock)
         {
@@ -75,7 +75,7 @@ public class EventService : IEventService
         }
     }
 
-    public Event UpdateEvent(int id, Event updated)
+    public Event UpdateEvent(Guid id, Event updated)
     {
         lock (_lock)
         {

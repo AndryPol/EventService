@@ -30,18 +30,18 @@ public class EventServiceTests
         var created = service.AddEvent(ev);
 
         Assert.NotNull(created);
-        Assert.True(created.Id > 0);
+        Assert.NotEqual(Guid.Empty, created.Id);
         Assert.Equal("Test", created.Title);
     }
 
     [Fact]
-    public void AddEvent_IncrementsId()
+    public void AddEvent_GeneratesUniqueIds()
     {
         var service = CreateService();
         var first = service.AddEvent(MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
         var second = service.AddEvent(MakeEvent("B", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
 
-        Assert.Equal(first.Id + 1, second.Id);
+        Assert.NotEqual(first.Id, second.Id);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class EventServiceTests
     {
         var service = CreateService();
 
-        Assert.Throws<NotFoundException>(() => service.GetById(999));
+        Assert.Throws<NotFoundException>(() => service.GetById(Guid.NewGuid()));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class EventServiceTests
         var service = CreateService();
         var updated = MakeEvent("New", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0));
 
-        Assert.Throws<NotFoundException>(() => service.UpdateEvent(999, updated));
+        Assert.Throws<NotFoundException>(() => service.UpdateEvent(Guid.NewGuid(), updated));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class EventServiceTests
     {
         var service = CreateService();
 
-        Assert.Throws<NotFoundException>(() => service.RemoveEvent(999));
+        Assert.Throws<NotFoundException>(() => service.RemoveEvent(Guid.NewGuid()));
     }
 
     [Fact]
