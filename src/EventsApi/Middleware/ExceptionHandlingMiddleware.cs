@@ -52,6 +52,7 @@ public class ExceptionHandlingMiddleware
 
         var problem = new ProblemDetails
         {
+            Type = "about:blank",
             Status = statusCode,
             Title = title,
             Detail = detail,

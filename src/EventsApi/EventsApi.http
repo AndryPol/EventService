@@ -4,6 +4,15 @@ GET {{EventsApi_HostAddress}}/events
 Accept: application/json
 
 ###
+GET {{EventsApi_HostAddress}}/events?title=Конф&page=1&pageSize=10
+Accept: application/json
+
+###
+GET {{EventsApi_HostAddress}}/events?from=2025-06-01T00:00:00&to=2025-06-30T23:59:59
+Accept: application/json
+
+###
+# @name createEvent
 POST {{EventsApi_HostAddress}}/events
 Content-Type: application/json
 
@@ -15,11 +24,11 @@ Content-Type: application/json
 }
 
 ###
-GET {{EventsApi_HostAddress}}/events/1
+GET {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}
 Accept: application/json
 
 ###
-PUT {{EventsApi_HostAddress}}/events/1
+PUT {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}
 Content-Type: application/json
 
 {
@@ -39,8 +48,25 @@ Content-Type: application/json
 }
 
 ###
-DELETE {{EventsApi_HostAddress}}/events/1
+# @name createBooking
+POST {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}/book
+Accept: application/json
 
 ###
-GET {{EventsApi_HostAddress}}/events/999
+GET {{EventsApi_HostAddress}}/bookings/{{createBooking.response.body.$.id}}
+Accept: application/json
+
+###
+POST {{EventsApi_HostAddress}}/events/{{$guid}}/book
+Accept: application/json
+
+###
+GET {{EventsApi_HostAddress}}/bookings/{{$guid}}
+Accept: application/json
+
+###
+DELETE {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}
+
+###
+GET {{EventsApi_HostAddress}}/events/{{$guid}}
 Accept: application/json
