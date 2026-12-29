@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<InMemoryDataStore>();
 builder.Services.AddSingleton<IEventStore>(sp => sp.GetRequiredService<InMemoryDataStore>());
 builder.Services.AddSingleton<IBookingStore>(sp => sp.GetRequiredService<InMemoryDataStore>());
@@ -20,6 +21,7 @@ builder.Services.AddSwaggerGen();
 var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseStatusCodePages();
 app.UseSwagger();
 app.UseSwaggerUI();
 

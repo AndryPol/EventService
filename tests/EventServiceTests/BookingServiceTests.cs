@@ -3,9 +3,7 @@ using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
 using EventsApi.Services;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EventServiceTests;
 
@@ -111,5 +109,68 @@ public class BookingServiceTests
     {
         await Assert.ThrowsAsync<NotFoundException>(
             () => _bookingService.GetBookingByIdAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task CreateBooking_StoresPendingBookingInStore()
+    {
+        var eventId = CreateEvent();
+
+        var created = await _bookingService.CreateBookingAsync(eventId);
+
+        var stored = _store.GetBookingById(created.Id);
+        Assert.NotNull(stored);
+        Assert.Equal(eventId, stored.EventId);
+        Assert.Equal(BookingStatus.Pending, stored.Status);
+        Assert.Null(stored.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task GetPendingBookings_ReturnsOnlyPending()
+    {
+        var eventId = CreateEvent();
+        var pending = await _bookingService.CreateBookingAsync(eventId);
+        var confirmed = await _bookingService.CreateBookingAsync(eventId);
+
+        var stored = _store.GetBookingById(confirmed.Id)!;
+        stored.Confirm();
+        _store.UpdateBooking(stored);
+
+        var result = _store.GetPendingBookings();
+
+        var only = Assert.Single(result);
+        Assert.Equal(pending.Id, only.Id);
+    }
+
+    [Fact]
+    public async Task BackgroundService_ConfirmsPendingBooking_AndSetsProcessedAt()
+    {
+        var eventId = CreateEvent();
+        var created = await _bookingService.CreateBookingAsync(eventId);
+        var service = new BackgroundBookingService(_store, NullLogger<BackgroundBookingService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            BookingDto? processed = null;
+
+            while (DateTime.UtcNow < deadline)
+            {
+                processed = await _bookingService.GetBookingByIdAsync(created.Id);
+                if (processed.Status == BookingStatus.Confirmed)
+                    break;
+
+                await Task.Delay(100);
+            }
+
+            Assert.NotNull(processed);
+            Assert.Equal(BookingStatus.Confirmed, processed.Status);
+            Assert.NotNull(processed.ProcessedAt);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
     }
 }

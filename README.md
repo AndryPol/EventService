@@ -144,6 +144,7 @@ REST API для управления мероприятиями на ASP.NET Cor
 | Валидация DTO (`EventDto.Validate`) | `ValidationProblemDetails` (`errors`) | `400 Bad Request` |
 | Сервис: невалидные `page`/`pageSize` | `AppValidationException` | `400 Bad Request` |
 | Сервис: несуществующий `id` | `NotFoundException` | `404 Not Found` |
+| Неизвестный маршрут или метод | `UseStatusCodePages` + `ProblemDetails` | `404` / `405` |
 | Любое другое исключение | middleware | `500 Internal Server Error` |
 
 Для `500` в `detail` уходит нейтральный текст; подробности (стектрейс, путь, метод) — только в лог.
@@ -163,6 +164,9 @@ dotnet test
 `EventDto.Validate` (все правила, включая `endAt` раньше `startAt`),
 `Event` (инвариант `EndAt > StartAt` → `AppValidationException`, `Clone`).
 
+`Booking` (начальное состояние `Pending`, переходы `Confirm`/`Reject`, запрет повторной смены статуса, независимость `Clone`),
 `BookingService` (создание для существующего события, уникальность id,
 получение по id, отражение смены статуса, `NotFoundException` для
-несуществующего/удалённого события и несуществующей брони).
+несуществующего/удалённого события и несуществующей брони),
+`BackgroundBookingService` (перевод `Pending` в `Confirmed` и заполнение `ProcessedAt`
+при реальном запуске через `StartAsync`/`StopAsync`).
