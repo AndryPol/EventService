@@ -12,6 +12,12 @@ public class Event
     public DateTime EndAt { get; set; }
     public int TotalSeats { get; private set; }
     public int AvailableSeats { get; private set; }
+    public List<Booking> Bookings { get; set; } = [];
+
+    private Event()
+    {
+        Title = null!;
+    }
 
     public Event(EventDto dto)
     {

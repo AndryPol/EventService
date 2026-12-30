@@ -7,6 +7,7 @@ public class Booking
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? ProcessedAt { get; private set; }
+    public Event Event { get; set; } = null!;
 
     private Booking() { }
 
