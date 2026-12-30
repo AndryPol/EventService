@@ -20,7 +20,8 @@ Content-Type: application/json
   "title": "Конференция",
   "description": "Тест",
   "startAt": "2025-06-01T10:00:00",
-  "endAt": "2025-06-01T18:00:00"
+  "endAt": "2025-06-01T18:00:00",
+  "totalSeats": 1
 }
 
 ###
@@ -34,7 +35,8 @@ Content-Type: application/json
 {
   "title": "Обновлённая",
   "startAt": "2025-06-01T10:00:00",
-  "endAt": "2025-06-01T19:00:00"
+  "endAt": "2025-06-01T19:00:00",
+  "totalSeats": 1
 }
 
 ###
@@ -44,11 +46,16 @@ Content-Type: application/json
 {
   "title": "",
   "startAt": "2025-06-01T10:00:00",
-  "endAt": "2025-06-01T18:00:00"
+  "endAt": "2025-06-01T18:00:00",
+  "totalSeats": 10
 }
 
 ###
 # @name createBooking
+POST {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}/book
+Accept: application/json
+
+###
 POST {{EventsApi_HostAddress}}/events/{{createEvent.response.body.$.id}}/book
 Accept: application/json
 
