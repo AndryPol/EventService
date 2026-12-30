@@ -25,10 +25,16 @@ public partial class InMemoryDataStore : IEventStore
             _events[ev.Id] = ev;
     }
 
-    public void UpdateEvent(Event ev)
+    public Event? UpdateEvent(Guid id, Action<Event> update)
     {
         lock (_eventsLock)
-            _events[ev.Id] = ev;
+        {
+            if (!_events.TryGetValue(id, out var ev))
+                return null;
+
+            update(ev);
+            return ev.Clone();
+        }
     }
 
     public void RemoveEvent(Guid id)

@@ -65,11 +65,8 @@ public class EventService : IEventService
 
     public Event UpdateEvent(Guid id, Event updated)
     {
-        var existing = _store.GetEventById(id)
+        return _store.UpdateEvent(id, existing => existing.Update(updated))
             ?? throw new NotFoundException($"Event with id {id} was not found.");
-        existing.Update(updated);
-        _store.UpdateEvent(existing);
-        return existing.Clone();
     }
 
     public void RemoveEvent(Guid id)

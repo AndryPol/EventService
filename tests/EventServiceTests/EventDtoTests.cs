@@ -9,7 +9,8 @@ public class EventDtoTests
     {
         Title = "Test",
         StartAt = new DateTime(2025, 6, 1, 10, 0, 0),
-        EndAt = new DateTime(2025, 6, 1, 12, 0, 0)
+        EndAt = new DateTime(2025, 6, 1, 12, 0, 0),
+        TotalSeats = 10
     };
 
     private static List<ValidationResult> Validate(EventDto dto)
@@ -116,5 +117,38 @@ public class EventDtoTests
         var results = Validate(dto);
 
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.EndAt)));
+    }
+
+    [Fact]
+    public void Validate_NullTotalSeats_ReturnsError()
+    {
+        var dto = ValidDto();
+        dto.TotalSeats = null;
+
+        var results = Validate(dto);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.TotalSeats)));
+    }
+
+    [Fact]
+    public void Validate_ZeroTotalSeats_ReturnsError()
+    {
+        var dto = ValidDto();
+        dto.TotalSeats = 0;
+
+        var results = Validate(dto);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.TotalSeats)));
+    }
+
+    [Fact]
+    public void Validate_NegativeTotalSeats_ReturnsError()
+    {
+        var dto = ValidDto();
+        dto.TotalSeats = -5;
+
+        var results = Validate(dto);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(EventDto.TotalSeats)));
     }
 }
