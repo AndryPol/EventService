@@ -44,6 +44,9 @@ public class ExceptionHandlingMiddleware
             NotFoundException nfe =>
                 (StatusCodes.Status404NotFound, "Not Found", nfe.Message),
 
+            NoAvailableSeatsException nase =>
+                (StatusCodes.Status409Conflict, "Conflict", nase.Message),
+
             _ =>
                 (StatusCodes.Status500InternalServerError,
                  "Internal Server Error",

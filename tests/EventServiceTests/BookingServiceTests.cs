@@ -32,6 +32,24 @@ public class BookingServiceTests
         return ev.Id;
     }
 
+    private async Task<BookingDto> WaitForStatus(Guid bookingId, BookingStatus expected)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        BookingDto? booking = null;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            booking = await _bookingService.GetBookingByIdAsync(bookingId);
+            if (booking.Status == expected)
+                break;
+
+            await Task.Delay(100);
+        }
+
+        Assert.NotNull(booking);
+        return booking;
+    }
+
     [Fact]
     public async Task CreateBooking_ForExistingEvent_ReturnsPending()
     {
@@ -43,6 +61,46 @@ public class BookingServiceTests
         Assert.Equal(eventId, booking.EventId);
         Assert.Null(booking.ProcessedAt);
         Assert.NotEqual(Guid.Empty, booking.Id);
+    }
+
+    [Fact]
+    public async Task CreateBooking_DecreasesAvailableSeats()
+    {
+        var eventId = CreateTestEvent(totalSeats: 3);
+
+        await _bookingService.CreateBookingAsync(eventId);
+
+        var stored = _store.GetEventById(eventId)!;
+        Assert.Equal(3, stored.TotalSeats);
+        Assert.Equal(2, stored.AvailableSeats);
+    }
+
+    [Fact]
+    public async Task CreateBooking_MultipleUpToLimit_AllSucceedWithUniqueIds()
+    {
+        var eventId = CreateTestEvent(totalSeats: 3);
+
+        var bookings = new List<BookingDto>();
+        for (var i = 0; i < 3; i++)
+        {
+            bookings.Add(await _bookingService.CreateBookingAsync(eventId));
+            Assert.Equal(2 - i, _store.GetEventById(eventId)!.AvailableSeats);
+        }
+
+        Assert.Equal(3, bookings.Select(b => b.Id).Distinct().Count());
+        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+    }
+
+    [Fact]
+    public async Task CreateBooking_WhenNoSeatsLeft_ThrowsNoAvailableSeats()
+    {
+        var eventId = CreateTestEvent(totalSeats: 1);
+        await _bookingService.CreateBookingAsync(eventId);
+
+        await Assert.ThrowsAsync<NoAvailableSeatsException>(
+            () => _bookingService.CreateBookingAsync(eventId));
+
+        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
     }
 
     [Fact]
@@ -86,6 +144,88 @@ public class BookingServiceTests
 
         Assert.Equal(BookingStatus.Confirmed, fetched.Status);
         Assert.NotNull(fetched.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task RejectBooking_AndReleaseSeats_RestoresAvailableSeats()
+    {
+        var eventId = CreateTestEvent(totalSeats: 1);
+        var created = await _bookingService.CreateBookingAsync(eventId);
+
+        var booking = _store.GetBookingById(created.Id)!;
+        booking.Reject();
+        _store.UpdateBooking(booking);
+
+        var ev = _store.GetEventById(eventId)!;
+        ev.ReleaseSeats();
+        _store.UpdateEvent(ev);
+
+        Assert.Equal(BookingStatus.Rejected, _store.GetBookingById(created.Id)!.Status);
+        Assert.Equal(1, _store.GetEventById(eventId)!.AvailableSeats);
+    }
+
+    [Fact]
+    public async Task RejectBooking_AndReleaseSeats_AllowsNewBooking()
+    {
+        var eventId = CreateTestEvent(totalSeats: 1);
+        var first = await _bookingService.CreateBookingAsync(eventId);
+
+        var booking = _store.GetBookingById(first.Id)!;
+        booking.Reject();
+        _store.UpdateBooking(booking);
+
+        var ev = _store.GetEventById(eventId)!;
+        ev.ReleaseSeats();
+        _store.UpdateEvent(ev);
+
+        var second = await _bookingService.CreateBookingAsync(eventId);
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(BookingStatus.Pending, second.Status);
+        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+    }
+
+    [Fact]
+    public async Task CreateBooking_ConcurrentRequests_DoesNotOverbook()
+    {
+        var eventId = CreateTestEvent(totalSeats: 5);
+        var tasks = Enumerable.Range(0, 20)
+            .Select(_ => Task.Run(async () =>
+            {
+                try
+                {
+                    await _bookingService.CreateBookingAsync(eventId);
+                    return true;
+                }
+                catch (NoAvailableSeatsException)
+                {
+                    return false;
+                }
+            }))
+            .ToList();
+
+        var results = await Task.WhenAll(tasks);
+        var bookings = _store.GetPendingBookings();
+
+        Assert.Equal(5, results.Count(success => success));
+        Assert.Equal(15, results.Count(success => !success));
+        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        Assert.Equal(5, bookings.Count);
+        Assert.Equal(5, bookings.Select(b => b.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task CreateBooking_ConcurrentRequests_AssignsUniqueIds()
+    {
+        var eventId = CreateTestEvent(totalSeats: 10);
+        var tasks = Enumerable.Range(0, 10)
+            .Select(_ => Task.Run(() => _bookingService.CreateBookingAsync(eventId)))
+            .ToList();
+
+        var bookings = await Task.WhenAll(tasks);
+
+        Assert.Equal(10, bookings.Select(b => b.Id).Distinct().Count());
+        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
     }
 
     [Fact]
@@ -153,19 +293,8 @@ public class BookingServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            BookingDto? processed = null;
+            var processed = await WaitForStatus(created.Id, BookingStatus.Confirmed);
 
-            while (DateTime.UtcNow < deadline)
-            {
-                processed = await _bookingService.GetBookingByIdAsync(created.Id);
-                if (processed.Status == BookingStatus.Confirmed)
-                    break;
-
-                await Task.Delay(100);
-            }
-
-            Assert.NotNull(processed);
             Assert.Equal(BookingStatus.Confirmed, processed.Status);
             Assert.NotNull(processed.ProcessedAt);
         }
