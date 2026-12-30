@@ -1,4 +1,4 @@
-﻿using EventsApi.DataAccess;
+using EventsApi.DataAccess;
 using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
@@ -20,13 +20,14 @@ public class BookingServiceTests
         _bookingService = new BookingService(_store, _store);
     }
 
-    private Guid CreateEvent(string title = "Test")
+    private Guid CreateTestEvent(int totalSeats = 10, string title = "Test")
     {
         var ev = _eventService.AddEvent(new Event(new EventDto
         {
             Title = title,
             StartAt = new DateTime(2025, 6, 1, 10, 0, 0),
-            EndAt = new DateTime(2025, 6, 1, 12, 0, 0)
+            EndAt = new DateTime(2025, 6, 1, 12, 0, 0),
+            TotalSeats = totalSeats
         }));
         return ev.Id;
     }
@@ -34,7 +35,7 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_ForExistingEvent_ReturnsPending()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
 
         var booking = await _bookingService.CreateBookingAsync(eventId);
 
@@ -47,7 +48,7 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_MultipleForSameEvent_UniqueIds()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
 
         var first = await _bookingService.CreateBookingAsync(eventId);
         var second = await _bookingService.CreateBookingAsync(eventId);
@@ -60,7 +61,7 @@ public class BookingServiceTests
     [Fact]
     public async Task GetBooking_ReturnsCorrectInfo()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
 
         var fetched = await _bookingService.GetBookingByIdAsync(created.Id);
@@ -74,7 +75,7 @@ public class BookingServiceTests
     [Fact]
     public async Task GetBooking_ReflectsStatusChange()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
 
         var stored = _store.GetBookingById(created.Id)!;
@@ -97,7 +98,7 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_ForDeletedEvent_ThrowsNotFound()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
         _eventService.RemoveEvent(eventId);
 
         await Assert.ThrowsAsync<NotFoundException>(
@@ -114,7 +115,7 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_StoresPendingBookingInStore()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
 
         var created = await _bookingService.CreateBookingAsync(eventId);
 
@@ -128,7 +129,7 @@ public class BookingServiceTests
     [Fact]
     public async Task GetPendingBookings_ReturnsOnlyPending()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
         var pending = await _bookingService.CreateBookingAsync(eventId);
         var confirmed = await _bookingService.CreateBookingAsync(eventId);
 
@@ -145,7 +146,7 @@ public class BookingServiceTests
     [Fact]
     public async Task BackgroundService_ConfirmsPendingBooking_AndSetsProcessedAt()
     {
-        var eventId = CreateEvent();
+        var eventId = CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
         var service = new BackgroundBookingService(_store, NullLogger<BackgroundBookingService>.Instance);
 

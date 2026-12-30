@@ -10,25 +10,60 @@ public class Event
     public string? Description { get; set; }
     public DateTime StartAt { get; set; }
     public DateTime EndAt { get; set; }
+    public int TotalSeats { get; private set; }
+    public int AvailableSeats { get; private set; }
 
     public Event(EventDto dto)
     {
+        if (dto.TotalSeats is null || dto.TotalSeats <= 0)
+            throw new AppValidationException("TotalSeats must be greater than zero.");
+
         Title = dto.Title!;
         Description = dto.Description;
         StartAt = dto.StartAt!.Value;
         EndAt = dto.EndAt!.Value;
         if (EndAt <= StartAt)
             throw new AppValidationException("EndAt must be later than StartAt.");
+
+        TotalSeats = dto.TotalSeats.Value;
+        AvailableSeats = TotalSeats;
+    }
+
+    public bool TryReserveSeats(int count = 1)
+    {
+        if (count <= 0)
+            throw new ArgumentOutOfRangeException(nameof(count));
+
+        if (AvailableSeats < count)
+            return false;
+
+        AvailableSeats -= count;
+        return true;
+    }
+
+    public void ReleaseSeats(int count = 1)
+    {
+        if (count <= 0)
+            throw new ArgumentOutOfRangeException(nameof(count));
+
+        AvailableSeats = Math.Min(TotalSeats, AvailableSeats + count);
     }
 
     public void Update(Event updated)
     {
         if (updated.EndAt <= updated.StartAt)
             throw new AppValidationException("EndAt must be later than StartAt.");
+
+        var bookedSeats = TotalSeats - AvailableSeats;
+        if (updated.TotalSeats < bookedSeats)
+            throw new AppValidationException("TotalSeats cannot be less than booked seats.");
+
         Title = updated.Title;
         Description = updated.Description;
         StartAt = updated.StartAt;
         EndAt = updated.EndAt;
+        TotalSeats = updated.TotalSeats;
+        AvailableSeats = TotalSeats - bookedSeats;
     }
 
     public Event Clone()
@@ -43,5 +78,7 @@ public class Event
         Description = other.Description;
         StartAt = other.StartAt;
         EndAt = other.EndAt;
+        TotalSeats = other.TotalSeats;
+        AvailableSeats = other.AvailableSeats;
     }
 }

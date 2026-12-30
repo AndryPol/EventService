@@ -10,14 +10,15 @@ public class EventServiceTests
 {
     private static EventService CreateService() => new(new InMemoryDataStore());
 
-    private static Event MakeEvent(string title, DateTime start, DateTime end)
+    private static Event MakeEvent(string title, DateTime start, DateTime end, int totalSeats = 10)
     {
         var dto = new EventDto
         {
             Title = title,
             Description = "desc",
             StartAt = start,
-            EndAt = end
+            EndAt = end,
+            TotalSeats = totalSeats
         };
         return new Event(dto);
     }

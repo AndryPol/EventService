@@ -11,6 +11,8 @@ public class EventDto : IValidatableObject
     public string? Description { get; set; }
     public DateTime? StartAt { get; set; }
     public DateTime? EndAt { get; set; }
+    public int? TotalSeats { get; set; }
+    public int AvailableSeats { get; set; }
 
     [JsonConstructor]
     public EventDto() { }
@@ -22,6 +24,8 @@ public class EventDto : IValidatableObject
         Description = model.Description;
         StartAt = model.StartAt;
         EndAt = model.EndAt;
+        TotalSeats = model.TotalSeats;
+        AvailableSeats = model.AvailableSeats;
     }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -57,6 +61,19 @@ public class EventDto : IValidatableObject
             yield return new ValidationResult(
                 "EndAt must be later than StartAt.",
                 [nameof(EndAt), nameof(StartAt)]);
+        }
+
+        if (!TotalSeats.HasValue)
+        {
+            yield return new ValidationResult(
+                "TotalSeats is required.",
+                [nameof(TotalSeats)]);
+        }
+        else if (TotalSeats.Value <= 0)
+        {
+            yield return new ValidationResult(
+                "TotalSeats must be greater than zero.",
+                [nameof(TotalSeats)]);
         }
     }
 }
