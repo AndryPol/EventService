@@ -1,4 +1,4 @@
-using EventsApi.DataAccess;
+﻿using EventsApi.DataAccess;
 using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
@@ -288,7 +288,7 @@ public class BookingServiceTests
     {
         var eventId = CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
-        var service = new BackgroundBookingService(_store, NullLogger<BackgroundBookingService>.Instance);
+        var service = new BackgroundBookingService(_store, _store, NullLogger<BackgroundBookingService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
         try
@@ -296,6 +296,28 @@ public class BookingServiceTests
             var processed = await WaitForStatus(created.Id, BookingStatus.Confirmed);
 
             Assert.Equal(BookingStatus.Confirmed, processed.Status);
+            Assert.NotNull(processed.ProcessedAt);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task BackgroundService_RejectsBooking_WhenEventWasDeleted()
+    {
+        var eventId = CreateTestEvent();
+        var created = await _bookingService.CreateBookingAsync(eventId);
+        _eventService.RemoveEvent(eventId);
+        var service = new BackgroundBookingService(_store, _store, NullLogger<BackgroundBookingService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            var processed = await WaitForStatus(created.Id, BookingStatus.Rejected);
+
+            Assert.Equal(BookingStatus.Rejected, processed.Status);
             Assert.NotNull(processed.ProcessedAt);
         }
         finally
