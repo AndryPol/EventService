@@ -21,13 +21,14 @@ public class BookingService : IBookingService
     {
         lock (_bookingLock)
         {
-            var ev = _events.GetEventById(eventId)
-                ?? throw new NotFoundException($"Event with id {eventId} was not found.");
+            var updated = _events.UpdateEvent(eventId, existing =>
+            {
+                if (!existing.TryReserveSeats())
+                    throw new NoAvailableSeatsException("No available seats for this event");
+            });
 
-            if (!ev.TryReserveSeats())
-                throw new NoAvailableSeatsException("No available seats for this event");
-
-            _events.UpdateEvent(ev);
+            if (updated is null)
+                throw new NotFoundException($"Event with id {eventId} was not found.");
 
             var booking = Booking.CreatePending(eventId);
             _bookings.AddBooking(booking);
