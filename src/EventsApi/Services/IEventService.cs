@@ -5,9 +5,10 @@ namespace EventsApi.Services;
 
 public interface IEventService
 {
-    PaginatedResult<Event> GetEvents(string? title, DateTime? from, DateTime? to, int page, int pageSize);
-    Event GetById(Guid id);
-    Event AddEvent(Event newEvent);
-    Event UpdateEvent(Guid id, Event updated);
-    void RemoveEvent(Guid id);
+    Task<PaginatedResult<Event>> GetEventsAsync(
+        string? title, DateTime? from, DateTime? to, int page, int pageSize, CancellationToken ct = default);
+    Task<Event> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<Event> AddEventAsync(Event newEvent, CancellationToken ct = default);
+    Task<Event> UpdateEventAsync(Guid id, Event updated, CancellationToken ct = default);
+    Task RemoveEventAsync(Guid id, CancellationToken ct = default);
 }

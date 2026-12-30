@@ -2,44 +2,50 @@
 using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EventsApi.Services;
 
 public class BookingService : IBookingService
 {
-    private readonly IEventStore _events;
-    private readonly IBookingStore _bookings;
-    private readonly object _bookingLock = new();
+    private static readonly SemaphoreSlim BookingSemaphore = new(1, 1);
 
-    public BookingService(IEventStore events, IBookingStore bookings)
+    private readonly AppDbContext _context;
+
+    public BookingService(AppDbContext context)
     {
-        _events = events;
-        _bookings = bookings;
+        _context = context;
     }
 
-    public Task<BookingDto> CreateBookingAsync(Guid eventId, CancellationToken ct = default)
+    public async Task<BookingDto> CreateBookingAsync(Guid eventId, CancellationToken ct = default)
     {
-        lock (_bookingLock)
+        await BookingSemaphore.WaitAsync(ct);
+        try
         {
-            var updated = _events.UpdateEvent(eventId, existing =>
-            {
-                if (!existing.TryReserveSeats())
-                    throw new NoAvailableSeatsException("No available seats for this event");
-            });
+            var ev = await _context.Events.FirstOrDefaultAsync(e => e.Id == eventId, ct)
+                ?? throw new NotFoundException($"Event with id {eventId} was not found.");
 
-            if (updated is null)
-                throw new NotFoundException($"Event with id {eventId} was not found.");
+            if (!ev.TryReserveSeats())
+                throw new NoAvailableSeatsException("No available seats for this event");
 
             var booking = Booking.CreatePending(eventId);
-            _bookings.AddBooking(booking);
-            return Task.FromResult(new BookingDto(booking));
+            _context.Bookings.Add(booking);
+            await _context.SaveChangesAsync(ct);
+            return new BookingDto(booking);
+        }
+        finally
+        {
+            BookingSemaphore.Release();
         }
     }
 
-    public Task<BookingDto> GetBookingByIdAsync(Guid bookingId, CancellationToken ct = default)
+    public async Task<BookingDto> GetBookingByIdAsync(Guid bookingId, CancellationToken ct = default)
     {
-        var booking = _bookings.GetBookingById(bookingId)
+        var booking = await _context.Bookings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
             ?? throw new NotFoundException($"Booking with id {bookingId} was not found.");
-        return Task.FromResult(new BookingDto(booking));
+
+        return new BookingDto(booking);
     }
 }

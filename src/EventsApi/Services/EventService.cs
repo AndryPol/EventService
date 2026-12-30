@@ -2,6 +2,7 @@
 using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EventsApi.Services;
 
@@ -9,44 +10,48 @@ public class EventService : IEventService
 {
     public const int MaxPageSize = 100;
 
-    private readonly IEventStore _store;
+    private readonly AppDbContext _context;
 
-    public EventService(IEventStore store)
+    public EventService(AppDbContext context)
     {
-        _store = store;
+        _context = context;
     }
 
-    public Event AddEvent(Event newEvent)
+    public async Task<Event> AddEventAsync(Event newEvent, CancellationToken ct = default)
     {
         newEvent.Id = Guid.NewGuid();
-        _store.AddEvent(newEvent);
-        return newEvent.Clone();
+        _context.Events.Add(newEvent);
+        await _context.SaveChangesAsync(ct);
+        return newEvent;
     }
 
-    public PaginatedResult<Event> GetEvents(
-        string? title, DateTime? from, DateTime? to, int page, int pageSize)
+    public async Task<PaginatedResult<Event>> GetEventsAsync(
+        string? title, DateTime? from, DateTime? to, int page, int pageSize, CancellationToken ct = default)
     {
         if (page < 1 || pageSize < 1)
             throw new AppValidationException("page and pageSize must be >= 1.");
         if (pageSize > MaxPageSize)
             throw new AppValidationException($"pageSize must be <= {MaxPageSize}.");
 
-        IEnumerable<Event> query = _store.GetAllEvents();
+        IQueryable<Event> query = _context.Events.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(title))
-            query = query.Where(e => e.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+        {
+            var normalizedTitle = title.ToLower();
+            query = query.Where(e => e.Title.ToLower().Contains(normalizedTitle));
+        }
         if (from.HasValue)
-            query = query.Where(e => e.StartAt >= from.Value);
+            query = query.Where(e => e.StartAt >= NormalizeToUtc(from.Value));
         if (to.HasValue)
-            query = query.Where(e => e.EndAt <= to.Value);
+            query = query.Where(e => e.EndAt <= NormalizeToUtc(to.Value));
 
         var ordered = query.OrderBy(e => e.StartAt).ThenBy(e => e.Id);
-        var totalCount = ordered.Count();
+        var totalCount = await ordered.CountAsync(ct);
 
         var offset = (long)(page - 1) * pageSize;
         var items = offset >= totalCount
             ? new List<Event>()
-            : ordered.Skip((int)offset).Take(pageSize).ToList();
+            : await ordered.Skip((int)offset).Take(pageSize).ToListAsync(ct);
 
         return new PaginatedResult<Event>
         {
@@ -57,22 +62,42 @@ public class EventService : IEventService
         };
     }
 
-    public Event GetById(Guid id)
+    public async Task<Event> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
-        return _store.GetEventById(id)
+        return await _context.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new NotFoundException($"Event with id {id} was not found.");
     }
 
-    public Event UpdateEvent(Guid id, Event updated)
+    public async Task<Event> UpdateEventAsync(Guid id, Event updated, CancellationToken ct = default)
     {
-        return _store.UpdateEvent(id, existing => existing.Update(updated))
+        var existing = await _context.Events
+            .FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new NotFoundException($"Event with id {id} was not found.");
+
+        existing.Update(updated);
+        await _context.SaveChangesAsync(ct);
+        return existing;
     }
 
-    public void RemoveEvent(Guid id)
+    public async Task RemoveEventAsync(Guid id, CancellationToken ct = default)
     {
-        if (_store.GetEventById(id) is null)
-            throw new NotFoundException($"Event with id {id} was not found.");
-        _store.RemoveEvent(id);
+        var existing = await _context.Events
+            .FirstOrDefaultAsync(e => e.Id == id, ct)
+            ?? throw new NotFoundException($"Event with id {id} was not found.");
+
+        _context.Events.Remove(existing);
+        await _context.SaveChangesAsync(ct);
+    }
+
+    private static DateTime NormalizeToUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
     }
 }

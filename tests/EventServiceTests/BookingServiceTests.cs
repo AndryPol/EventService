@@ -3,26 +3,43 @@ using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
 using EventsApi.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EventServiceTests;
 
-public class BookingServiceTests
+public class BookingServiceTests : IDisposable
 {
-    private readonly InMemoryDataStore _store;
-    private readonly EventService _eventService;
-    private readonly BookingService _bookingService;
+    private readonly ServiceProvider _serviceProvider;
+    private readonly IServiceScope _scope;
+    private readonly AppDbContext _context;
+    private readonly IEventService _eventService;
+    private readonly IBookingService _bookingService;
 
     public BookingServiceTests()
     {
-        _store = new InMemoryDataStore();
-        _eventService = new EventService(_store);
-        _bookingService = new BookingService(_store, _store);
+        var dbName = Guid.NewGuid().ToString();
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(dbName));
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IBookingService, BookingService>();
+        _serviceProvider = services.BuildServiceProvider();
+        _scope = _serviceProvider.CreateScope();
+        _context = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        _eventService = _scope.ServiceProvider.GetRequiredService<IEventService>();
+        _bookingService = _scope.ServiceProvider.GetRequiredService<IBookingService>();
     }
 
-    private Guid CreateTestEvent(int totalSeats = 10, string title = "Test")
+    public void Dispose()
     {
-        var ev = _eventService.AddEvent(new Event(new EventDto
+        _scope.Dispose();
+        _serviceProvider.Dispose();
+    }
+
+    private async Task<Guid> CreateTestEvent(int totalSeats = 10, string title = "Test")
+    {
+        var ev = await _eventService.AddEventAsync(new Event(new EventDto
         {
             Title = title,
             StartAt = new DateTime(2025, 6, 1, 10, 0, 0),
@@ -50,10 +67,18 @@ public class BookingServiceTests
         return booking;
     }
 
+    private BackgroundBookingService CreateBackgroundService()
+    {
+        return new BackgroundBookingService(
+            _serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<BackgroundBookingService>.Instance,
+            TimeSpan.FromMilliseconds(10));
+    }
+
     [Fact]
     public async Task CreateBooking_ForExistingEvent_ReturnsPending()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
 
         var booking = await _bookingService.CreateBookingAsync(eventId);
 
@@ -66,11 +91,11 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_DecreasesAvailableSeats()
     {
-        var eventId = CreateTestEvent(totalSeats: 3);
+        var eventId = await CreateTestEvent(totalSeats: 3);
 
         await _bookingService.CreateBookingAsync(eventId);
 
-        var stored = _store.GetEventById(eventId)!;
+        var stored = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
         Assert.Equal(3, stored.TotalSeats);
         Assert.Equal(2, stored.AvailableSeats);
     }
@@ -78,35 +103,38 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_MultipleUpToLimit_AllSucceedWithUniqueIds()
     {
-        var eventId = CreateTestEvent(totalSeats: 3);
+        var eventId = await CreateTestEvent(totalSeats: 3);
 
         var bookings = new List<BookingDto>();
         for (var i = 0; i < 3; i++)
         {
             bookings.Add(await _bookingService.CreateBookingAsync(eventId));
-            Assert.Equal(2 - i, _store.GetEventById(eventId)!.AvailableSeats);
+            var stored = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+            Assert.Equal(2 - i, stored.AvailableSeats);
         }
 
         Assert.Equal(3, bookings.Select(b => b.Id).Distinct().Count());
-        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        var finalEvent = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        Assert.Equal(0, finalEvent.AvailableSeats);
     }
 
     [Fact]
     public async Task CreateBooking_WhenNoSeatsLeft_ThrowsNoAvailableSeats()
     {
-        var eventId = CreateTestEvent(totalSeats: 1);
+        var eventId = await CreateTestEvent(totalSeats: 1);
         await _bookingService.CreateBookingAsync(eventId);
 
         await Assert.ThrowsAsync<NoAvailableSeatsException>(
             () => _bookingService.CreateBookingAsync(eventId));
 
-        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        var stored = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        Assert.Equal(0, stored.AvailableSeats);
     }
 
     [Fact]
     public async Task CreateBooking_MultipleForSameEvent_UniqueIds()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
 
         var first = await _bookingService.CreateBookingAsync(eventId);
         var second = await _bookingService.CreateBookingAsync(eventId);
@@ -119,7 +147,7 @@ public class BookingServiceTests
     [Fact]
     public async Task GetBooking_ReturnsCorrectInfo()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
 
         var fetched = await _bookingService.GetBookingByIdAsync(created.Id);
@@ -133,12 +161,12 @@ public class BookingServiceTests
     [Fact]
     public async Task GetBooking_ReflectsStatusChange()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
 
-        var stored = _store.GetBookingById(created.Id)!;
+        var stored = await _context.Bookings.FirstAsync(b => b.Id == created.Id);
         stored.Confirm();
-        _store.UpdateBooking(stored);
+        await _context.SaveChangesAsync();
 
         var fetched = await _bookingService.GetBookingByIdAsync(created.Id);
 
@@ -149,48 +177,55 @@ public class BookingServiceTests
     [Fact]
     public async Task RejectBooking_AndReleaseSeats_RestoresAvailableSeats()
     {
-        var eventId = CreateTestEvent(totalSeats: 1);
+        var eventId = await CreateTestEvent(totalSeats: 1);
         var created = await _bookingService.CreateBookingAsync(eventId);
 
-        var booking = _store.GetBookingById(created.Id)!;
+        var booking = await _context.Bookings.FirstAsync(b => b.Id == created.Id);
         booking.Reject();
-        _store.UpdateBooking(booking);
 
-        _store.UpdateEvent(eventId, ev => ev.ReleaseSeats());
+        var ev = await _context.Events.FirstAsync(e => e.Id == eventId);
+        ev.ReleaseSeats();
+        await _context.SaveChangesAsync();
 
-        Assert.Equal(BookingStatus.Rejected, _store.GetBookingById(created.Id)!.Status);
-        Assert.Equal(1, _store.GetEventById(eventId)!.AvailableSeats);
+        var storedBooking = await _context.Bookings.AsNoTracking().FirstAsync(b => b.Id == created.Id);
+        var storedEvent = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        Assert.Equal(BookingStatus.Rejected, storedBooking.Status);
+        Assert.Equal(1, storedEvent.AvailableSeats);
     }
 
     [Fact]
     public async Task RejectBooking_AndReleaseSeats_AllowsNewBooking()
     {
-        var eventId = CreateTestEvent(totalSeats: 1);
+        var eventId = await CreateTestEvent(totalSeats: 1);
         var first = await _bookingService.CreateBookingAsync(eventId);
 
-        var booking = _store.GetBookingById(first.Id)!;
+        var booking = await _context.Bookings.FirstAsync(b => b.Id == first.Id);
         booking.Reject();
-        _store.UpdateBooking(booking);
 
-        _store.UpdateEvent(eventId, ev => ev.ReleaseSeats());
+        var ev = await _context.Events.FirstAsync(e => e.Id == eventId);
+        ev.ReleaseSeats();
+        await _context.SaveChangesAsync();
 
         var second = await _bookingService.CreateBookingAsync(eventId);
 
         Assert.NotEqual(first.Id, second.Id);
         Assert.Equal(BookingStatus.Pending, second.Status);
-        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        var storedEvent = await _context.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        Assert.Equal(0, storedEvent.AvailableSeats);
     }
 
     [Fact]
     public async Task CreateBooking_ConcurrentRequests_DoesNotOverbook()
     {
-        var eventId = CreateTestEvent(totalSeats: 5);
+        var eventId = await CreateTestEvent(totalSeats: 5);
         var tasks = Enumerable.Range(0, 20)
             .Select(_ => Task.Run(async () =>
             {
+                using var scope = _serviceProvider.CreateScope();
+                var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
                 try
                 {
-                    await _bookingService.CreateBookingAsync(eventId);
+                    await bookingService.CreateBookingAsync(eventId);
                     return true;
                 }
                 catch (NoAvailableSeatsException)
@@ -201,11 +236,15 @@ public class BookingServiceTests
             .ToList();
 
         var results = await Task.WhenAll(tasks);
-        var bookings = _store.GetPendingBookings();
+
+        using var verifyScope = _serviceProvider.CreateScope();
+        var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var storedEvent = await verifyContext.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        var bookings = await verifyContext.Bookings.AsNoTracking().ToListAsync();
 
         Assert.Equal(5, results.Count(success => success));
         Assert.Equal(15, results.Count(success => !success));
-        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        Assert.Equal(0, storedEvent.AvailableSeats);
         Assert.Equal(5, bookings.Count);
         Assert.Equal(5, bookings.Select(b => b.Id).Distinct().Count());
     }
@@ -213,15 +252,23 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_ConcurrentRequests_AssignsUniqueIds()
     {
-        var eventId = CreateTestEvent(totalSeats: 10);
+        var eventId = await CreateTestEvent(totalSeats: 10);
         var tasks = Enumerable.Range(0, 10)
-            .Select(_ => Task.Run(() => _bookingService.CreateBookingAsync(eventId)))
+            .Select(_ => Task.Run(async () =>
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
+                return await bookingService.CreateBookingAsync(eventId);
+            }))
             .ToList();
 
         var bookings = await Task.WhenAll(tasks);
 
         Assert.Equal(10, bookings.Select(b => b.Id).Distinct().Count());
-        Assert.Equal(0, _store.GetEventById(eventId)!.AvailableSeats);
+        using var verifyScope = _serviceProvider.CreateScope();
+        var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var storedEvent = await verifyContext.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+        Assert.Equal(0, storedEvent.AvailableSeats);
     }
 
     [Fact]
@@ -234,8 +281,8 @@ public class BookingServiceTests
     [Fact]
     public async Task CreateBooking_ForDeletedEvent_ThrowsNotFound()
     {
-        var eventId = CreateTestEvent();
-        _eventService.RemoveEvent(eventId);
+        var eventId = await CreateTestEvent();
+        await _eventService.RemoveEventAsync(eventId);
 
         await Assert.ThrowsAsync<NotFoundException>(
             () => _bookingService.CreateBookingAsync(eventId));
@@ -251,7 +298,7 @@ public class BookingServiceTests
     [Fact]
     public async Task UpdateEvent_PreservesReservedSeats()
     {
-        var eventId = CreateTestEvent(totalSeats: 5);
+        var eventId = await CreateTestEvent(totalSeats: 5);
         await _bookingService.CreateBookingAsync(eventId);
 
         var updated = new Event(new EventDto
@@ -262,20 +309,20 @@ public class BookingServiceTests
             TotalSeats = 5
         });
 
-        var result = _eventService.UpdateEvent(eventId, updated);
+        var result = await _eventService.UpdateEventAsync(eventId, updated);
 
         Assert.Equal(5, result.TotalSeats);
         Assert.Equal(4, result.AvailableSeats);
     }
 
     [Fact]
-    public async Task CreateBooking_StoresPendingBookingInStore()
+    public async Task CreateBooking_StoresPendingBookingInDatabase()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
 
         var created = await _bookingService.CreateBookingAsync(eventId);
 
-        var stored = _store.GetBookingById(created.Id);
+        var stored = await _context.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == created.Id);
         Assert.NotNull(stored);
         Assert.Equal(eventId, stored.EventId);
         Assert.Equal(BookingStatus.Pending, stored.Status);
@@ -285,27 +332,29 @@ public class BookingServiceTests
     [Fact]
     public async Task GetPendingBookings_ReturnsOnlyPending()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
         var pending = await _bookingService.CreateBookingAsync(eventId);
         var confirmed = await _bookingService.CreateBookingAsync(eventId);
 
-        var stored = _store.GetBookingById(confirmed.Id)!;
+        var stored = await _context.Bookings.FirstAsync(b => b.Id == confirmed.Id);
         stored.Confirm();
-        _store.UpdateBooking(stored);
+        await _context.SaveChangesAsync();
 
-        var result = _store.GetPendingBookings();
+        var pendingBookings = await _context.Bookings
+            .AsNoTracking()
+            .Where(b => b.Status == BookingStatus.Pending)
+            .ToListAsync();
 
-        var only = Assert.Single(result);
+        var only = Assert.Single(pendingBookings);
         Assert.Equal(pending.Id, only.Id);
     }
 
     [Fact]
     public async Task BackgroundService_ConfirmsPendingBooking_AndSetsProcessedAt()
     {
-        var eventId = CreateTestEvent();
+        var eventId = await CreateTestEvent();
         var created = await _bookingService.CreateBookingAsync(eventId);
-        var service = new BackgroundBookingService(
-            _store, _store, NullLogger<BackgroundBookingService>.Instance, TimeSpan.FromMilliseconds(10));
+        var service = CreateBackgroundService();
 
         await service.StartAsync(CancellationToken.None);
         try
@@ -314,7 +363,11 @@ public class BookingServiceTests
 
             Assert.Equal(BookingStatus.Confirmed, processed.Status);
             Assert.NotNull(processed.ProcessedAt);
-            Assert.Equal(9, _store.GetEventById(eventId)!.AvailableSeats);
+
+            using var verifyScope = _serviceProvider.CreateScope();
+            var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var storedEvent = await verifyContext.Events.AsNoTracking().FirstAsync(e => e.Id == eventId);
+            Assert.Equal(9, storedEvent.AvailableSeats);
         }
         finally
         {
@@ -323,18 +376,17 @@ public class BookingServiceTests
     }
 
     [Fact]
-    public async Task BackgroundService_RejectsBooking_WhenEventWasDeleted()
+    public async Task BackgroundService_RejectsBooking_WhenEventIsMissing()
     {
-        var eventId = CreateTestEvent();
-        var created = await _bookingService.CreateBookingAsync(eventId);
-        _eventService.RemoveEvent(eventId);
-        var service = new BackgroundBookingService(
-            _store, _store, NullLogger<BackgroundBookingService>.Instance, TimeSpan.FromMilliseconds(10));
+        var booking = Booking.CreatePending(Guid.NewGuid());
+        _context.Bookings.Add(booking);
+        await _context.SaveChangesAsync();
+        var service = CreateBackgroundService();
 
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var processed = await WaitForStatus(created.Id, BookingStatus.Rejected);
+            var processed = await WaitForStatus(booking.Id, BookingStatus.Rejected);
 
             Assert.Equal(BookingStatus.Rejected, processed.Status);
             Assert.NotNull(processed.ProcessedAt);

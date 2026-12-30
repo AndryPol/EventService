@@ -26,8 +26,8 @@ public class Event
 
         Title = dto.Title!;
         Description = dto.Description;
-        StartAt = dto.StartAt!.Value;
-        EndAt = dto.EndAt!.Value;
+        StartAt = NormalizeToUtc(dto.StartAt!.Value);
+        EndAt = NormalizeToUtc(dto.EndAt!.Value);
         if (EndAt <= StartAt)
             throw new AppValidationException("EndAt must be later than StartAt.");
 
@@ -75,6 +75,16 @@ public class Event
     public Event Clone()
     {
         return new Event(this);
+    }
+
+    private static DateTime NormalizeToUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
     }
 
     private Event(Event other)

@@ -1,14 +1,35 @@
-﻿using EventsApi.DataAccess;
+using EventsApi.DataAccess;
 using EventsApi.Dto;
 using EventsApi.Exceptions;
 using EventsApi.Models;
 using EventsApi.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EventServiceTests;
 
-public class EventServiceTests
+public class EventServiceTests : IDisposable
 {
-    private static EventService CreateService() => new(new InMemoryDataStore());
+    private readonly ServiceProvider _serviceProvider;
+    private readonly IServiceScope _scope;
+    private readonly IEventService _eventService;
+
+    public EventServiceTests()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(dbName));
+        services.AddScoped<IEventService, EventService>();
+        _serviceProvider = services.BuildServiceProvider();
+        _scope = _serviceProvider.CreateScope();
+        _eventService = _scope.ServiceProvider.GetRequiredService<IEventService>();
+    }
+
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _serviceProvider.Dispose();
+    }
 
     private static Event MakeEvent(string title, DateTime start, DateTime end, int totalSeats = 10)
     {
@@ -24,12 +45,11 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void AddEvent_AssignsIdAndReturnsEvent()
+    public async Task AddEvent_AssignsIdAndReturnsEvent()
     {
-        var service = CreateService();
         var ev = MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0));
 
-        var created = service.AddEvent(ev);
+        var created = await _eventService.AddEventAsync(ev);
 
         Assert.NotNull(created);
         Assert.NotEqual(Guid.Empty, created.Id);
@@ -37,34 +57,35 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void AddEvent_GeneratesUniqueIds()
+    public async Task AddEvent_GeneratesUniqueIds()
     {
-        var service = CreateService();
-        var first = service.AddEvent(MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
-        var second = service.AddEvent(MakeEvent("B", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
+        var first = await _eventService.AddEventAsync(
+            MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        var second = await _eventService.AddEventAsync(
+            MakeEvent("B", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
 
         Assert.NotEqual(first.Id, second.Id);
     }
 
     [Fact]
-    public void AddEvent_ReturnsClone_NotSameInstance()
+    public async Task AddEvent_PersistsEventInDatabase()
     {
-        var service = CreateService();
         var ev = MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0));
 
-        var created = service.AddEvent(ev);
+        var created = await _eventService.AddEventAsync(ev);
+        var found = await _eventService.GetByIdAsync(created.Id);
 
-        Assert.NotSame(ev, created);
-        Assert.Equal(ev.Id, created.Id);
+        Assert.Equal(created.Id, found.Id);
+        Assert.Equal("Test", found.Title);
     }
 
     [Fact]
-    public void GetById_ReturnsEvent_WhenExists()
+    public async Task GetById_ReturnsEvent_WhenExists()
     {
-        var service = CreateService();
-        var created = service.AddEvent(MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        var created = await _eventService.AddEventAsync(
+            MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        var found = service.GetById(created.Id);
+        var found = await _eventService.GetByIdAsync(created.Id);
 
         Assert.NotNull(found);
         Assert.Equal(created.Id, found.Id);
@@ -72,21 +93,19 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void GetById_ThrowsNotFound_WhenMissing()
+    public async Task GetById_ThrowsNotFound_WhenMissing()
     {
-        var service = CreateService();
-
-        Assert.Throws<NotFoundException>(() => service.GetById(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() => _eventService.GetByIdAsync(Guid.NewGuid()));
     }
 
     [Fact]
-    public void UpdateEvent_UpdatesFields_KeepsId()
+    public async Task UpdateEvent_UpdatesFields_KeepsId()
     {
-        var service = CreateService();
-        var created = service.AddEvent(MakeEvent("Old", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        var created = await _eventService.AddEventAsync(
+            MakeEvent("Old", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
         var updated = MakeEvent("New", new DateTime(2025, 7, 1, 10, 0, 0), new DateTime(2025, 7, 1, 12, 0, 0));
-        var result = service.UpdateEvent(created.Id, updated);
+        var result = await _eventService.UpdateEventAsync(created.Id, updated);
 
         Assert.NotNull(result);
         Assert.Equal(created.Id, result.Id);
@@ -95,41 +114,40 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void UpdateEvent_ThrowsNotFound_WhenMissing()
+    public async Task UpdateEvent_ThrowsNotFound_WhenMissing()
     {
-        var service = CreateService();
         var updated = MakeEvent("New", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0));
 
-        Assert.Throws<NotFoundException>(() => service.UpdateEvent(Guid.NewGuid(), updated));
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _eventService.UpdateEventAsync(Guid.NewGuid(), updated));
     }
 
     [Fact]
-    public void RemoveEvent_RemovesExisting()
+    public async Task RemoveEvent_RemovesExisting()
     {
-        var service = CreateService();
-        var created = service.AddEvent(MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        var created = await _eventService.AddEventAsync(
+            MakeEvent("Test", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        service.RemoveEvent(created.Id);
+        await _eventService.RemoveEventAsync(created.Id);
 
-        Assert.Throws<NotFoundException>(() => service.GetById(created.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => _eventService.GetByIdAsync(created.Id));
     }
 
     [Fact]
-    public void RemoveEvent_ThrowsNotFound_WhenMissing()
+    public async Task RemoveEvent_ThrowsNotFound_WhenMissing()
     {
-        var service = CreateService();
-
-        Assert.Throws<NotFoundException>(() => service.RemoveEvent(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() => _eventService.RemoveEventAsync(Guid.NewGuid()));
     }
 
     [Fact]
-    public void GetEvents_NoFilters_ReturnsAllSortedByStartAt()
+    public async Task GetEvents_NoFilters_ReturnsAllSortedByStartAt()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("B", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
-        service.AddEvent(MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("B", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        var result = service.GetEvents(null, null, null, 1, 10);
+        var result = await _eventService.GetEventsAsync(null, null, null, 1, 10);
 
         Assert.Equal(2, result.TotalCount);
         Assert.Equal("A", result.Items[0].Title);
@@ -137,67 +155,73 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void GetEvents_FiltersByTitle_CaseInsensitive()
+    public async Task GetEvents_FiltersByTitle_CaseInsensitive()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("Conference", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
-        service.AddEvent(MakeEvent("Meetup", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Conference", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Meetup", new DateTime(2025, 6, 2, 10, 0, 0), new DateTime(2025, 6, 2, 12, 0, 0)));
 
-        var result = service.GetEvents("conf", null, null, 1, 10);
+        var result = await _eventService.GetEventsAsync("conf", null, null, 1, 10);
 
         Assert.Single(result.Items);
         Assert.Equal("Conference", result.Items[0].Title);
     }
 
     [Fact]
-    public void GetEvents_FiltersByFrom()
+    public async Task GetEvents_FiltersByFrom()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("Early", new DateTime(2025, 5, 1, 10, 0, 0), new DateTime(2025, 5, 1, 12, 0, 0)));
-        service.AddEvent(MakeEvent("Late", new DateTime(2025, 7, 1, 10, 0, 0), new DateTime(2025, 7, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Early", new DateTime(2025, 5, 1, 10, 0, 0), new DateTime(2025, 5, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Late", new DateTime(2025, 7, 1, 10, 0, 0), new DateTime(2025, 7, 1, 12, 0, 0)));
 
-        var result = service.GetEvents(null, new DateTime(2025, 6, 1), null, 1, 10);
+        var result = await _eventService.GetEventsAsync(null, new DateTime(2025, 6, 1), null, 1, 10);
 
         Assert.Single(result.Items);
         Assert.Equal("Late", result.Items[0].Title);
     }
 
     [Fact]
-    public void GetEvents_FiltersByTo()
+    public async Task GetEvents_FiltersByTo()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("Early", new DateTime(2025, 5, 1, 10, 0, 0), new DateTime(2025, 5, 1, 12, 0, 0)));
-        service.AddEvent(MakeEvent("Late", new DateTime(2025, 7, 1, 10, 0, 0), new DateTime(2025, 7, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Early", new DateTime(2025, 5, 1, 10, 0, 0), new DateTime(2025, 5, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Late", new DateTime(2025, 7, 1, 10, 0, 0), new DateTime(2025, 7, 1, 12, 0, 0)));
 
-        var result = service.GetEvents(null, null, new DateTime(2025, 6, 1), 1, 10);
+        var result = await _eventService.GetEventsAsync(null, null, new DateTime(2025, 6, 1), 1, 10);
 
         Assert.Single(result.Items);
         Assert.Equal("Early", result.Items[0].Title);
     }
 
     [Fact]
-    public void GetEvents_CombinedFilters_LogicalAnd()
+    public async Task GetEvents_CombinedFilters_LogicalAnd()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("Conference", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
-        service.AddEvent(MakeEvent("Conference Late", new DateTime(2025, 8, 1, 10, 0, 0), new DateTime(2025, 8, 1, 12, 0, 0)));
-        service.AddEvent(MakeEvent("Meetup", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Conference", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Conference Late", new DateTime(2025, 8, 1, 10, 0, 0), new DateTime(2025, 8, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("Meetup", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        var result = service.GetEvents("conf", new DateTime(2025, 6, 1), new DateTime(2025, 7, 1), 1, 10);
+        var result = await _eventService.GetEventsAsync(
+            "conf", new DateTime(2025, 6, 1), new DateTime(2025, 7, 1), 1, 10);
 
         Assert.Single(result.Items);
         Assert.Equal("Conference", result.Items[0].Title);
     }
 
     [Fact]
-    public void GetEvents_Paginates()
+    public async Task GetEvents_Paginates()
     {
-        var service = CreateService();
         for (int i = 0; i < 5; i++)
-            service.AddEvent(MakeEvent($"Event {i}", new DateTime(2025, 6, 1 + i, 10, 0, 0), new DateTime(2025, 6, 1 + i, 12, 0, 0)));
+            await _eventService.AddEventAsync(
+                MakeEvent($"Event {i}", new DateTime(2025, 6, 1 + i, 10, 0, 0), new DateTime(2025, 6, 1 + i, 12, 0, 0)));
 
-        var page1 = service.GetEvents(null, null, null, 1, 2);
-        var page2 = service.GetEvents(null, null, null, 2, 2);
+        var page1 = await _eventService.GetEventsAsync(null, null, null, 1, 2);
+        var page2 = await _eventService.GetEventsAsync(null, null, null, 2, 2);
 
         Assert.Equal(5, page1.TotalCount);
         Assert.Equal(2, page1.Items.Count);
@@ -205,43 +229,41 @@ public class EventServiceTests
     }
 
     [Fact]
-    public void GetEvents_Pagination_LastPageHasRemainder()
+    public async Task GetEvents_Pagination_LastPageHasRemainder()
     {
-        var service = CreateService();
         for (int i = 0; i < 5; i++)
-            service.AddEvent(MakeEvent($"Event {i}", new DateTime(2025, 6, 1 + i, 10, 0, 0), new DateTime(2025, 6, 1 + i, 12, 0, 0)));
+            await _eventService.AddEventAsync(
+                MakeEvent($"Event {i}", new DateTime(2025, 6, 1 + i, 10, 0, 0), new DateTime(2025, 6, 1 + i, 12, 0, 0)));
 
-        var page3 = service.GetEvents(null, null, null, 3, 2);
+        var page3 = await _eventService.GetEventsAsync(null, null, null, 3, 2);
 
         Assert.Equal(5, page3.TotalCount);
         Assert.Single(page3.Items);
     }
 
     [Fact]
-    public void GetEvents_Throws_WhenPageInvalid()
+    public async Task GetEvents_Throws_WhenPageInvalid()
     {
-        var service = CreateService();
-
-        Assert.Throws<AppValidationException>(() => service.GetEvents(null, null, null, 0, 10));
-        Assert.Throws<AppValidationException>(() => service.GetEvents(null, null, null, 1, 0));
+        await Assert.ThrowsAsync<AppValidationException>(
+            () => _eventService.GetEventsAsync(null, null, null, 0, 10));
+        await Assert.ThrowsAsync<AppValidationException>(
+            () => _eventService.GetEventsAsync(null, null, null, 1, 0));
     }
 
     [Fact]
-    public void GetEvents_Throws_WhenPageSizeExceedsMax()
+    public async Task GetEvents_Throws_WhenPageSizeExceedsMax()
     {
-        var service = CreateService();
-
-        Assert.Throws<AppValidationException>(
-            () => service.GetEvents(null, null, null, 1, EventService.MaxPageSize + 1));
+        await Assert.ThrowsAsync<AppValidationException>(
+            () => _eventService.GetEventsAsync(null, null, null, 1, EventService.MaxPageSize + 1));
     }
 
     [Fact]
-    public void GetEvents_HugePage_ReturnsEmptyPage_NoOverflow()
+    public async Task GetEvents_HugePage_ReturnsEmptyPage_NoOverflow()
     {
-        var service = CreateService();
-        service.AddEvent(MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
+        await _eventService.AddEventAsync(
+            MakeEvent("A", new DateTime(2025, 6, 1, 10, 0, 0), new DateTime(2025, 6, 1, 12, 0, 0)));
 
-        var result = service.GetEvents(null, null, null, int.MaxValue, 10);
+        var result = await _eventService.GetEventsAsync(null, null, null, int.MaxValue, 10);
 
         Assert.Equal(1, result.TotalCount);
         Assert.Empty(result.Items);

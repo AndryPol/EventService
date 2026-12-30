@@ -3,7 +3,6 @@ using EventsApi.Models;
 using EventsApi.Services;
 using Microsoft.AspNetCore.Mvc;
 
-
 namespace EventsApi.Controllers;
 
 [Route("events")]
@@ -20,15 +19,15 @@ public class EventsController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(PaginatedResult<EventDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<PaginatedResult<EventDto>> GetEvents(
-    [FromQuery] string? title,
-    [FromQuery] DateTime? from,
-    [FromQuery] DateTime? to,
-    [FromQuery] int page = 1,
-    [FromQuery] int pageSize = 10)
+    public async Task<ActionResult<PaginatedResult<EventDto>>> GetEvents(
+        [FromQuery] string? title,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken ct = default)
     {
-
-        var result = _eventService.GetEvents(title, from, to, page, pageSize);
+        var result = await _eventService.GetEventsAsync(title, from, to, page, pageSize, ct);
 
         var response = new PaginatedResult<EventDto>
         {
@@ -44,18 +43,18 @@ public class EventsController : ControllerBase
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<EventDto> GetEventById(Guid id)
+    public async Task<ActionResult<EventDto>> GetEventById(Guid id, CancellationToken ct = default)
     {
-        var ev = _eventService.GetById(id);
+        var ev = await _eventService.GetByIdAsync(id, ct);
         return Ok(new EventDto(ev));
     }
 
     [HttpPost]
     [ProducesResponseType(typeof(EventDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<EventDto> CreateEvent([FromBody] EventDto dto)
+    public async Task<ActionResult<EventDto>> CreateEvent([FromBody] EventDto dto, CancellationToken ct = default)
     {
-        var created = _eventService.AddEvent(new Event(dto));
+        var created = await _eventService.AddEventAsync(new Event(dto), ct);
         var response = new EventDto(created);
         return CreatedAtAction(nameof(GetEventById), new { id = response.Id }, response);
     }
@@ -64,9 +63,10 @@ public class EventsController : ControllerBase
     [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<EventDto> UpdateEvent(Guid id, [FromBody] EventDto dto)
+    public async Task<ActionResult<EventDto>> UpdateEvent(
+        Guid id, [FromBody] EventDto dto, CancellationToken ct = default)
     {
-        var updated = _eventService.UpdateEvent(id, new Event(dto));
+        var updated = await _eventService.UpdateEventAsync(id, new Event(dto), ct);
 
         return Ok(new EventDto(updated));
     }
@@ -74,9 +74,9 @@ public class EventsController : ControllerBase
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public IActionResult DeleteEvent(Guid id)
+    public async Task<IActionResult> DeleteEvent(Guid id, CancellationToken ct = default)
     {
-        _eventService.RemoveEvent(id);
+        await _eventService.RemoveEventAsync(id, ct);
         return NoContent();
     }
 }
